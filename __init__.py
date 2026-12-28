@@ -2,16 +2,30 @@
 
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.parse import parse_qs
 from uuid import uuid4
 
 import folder_paths
 from comfy_api.latest import ComfyExtension, InputImpl, Types, io, ui
 
 from .compress import ATVideoCompress
-from .transfer import get_upload_key, upload_video
+from .transfer import ENDPOINT, get_upload_key, upload_video
 
 DEFAULT_FILENAME_PREFIX = "video/AtomForce/AtomForce"
 SAVE_DIRECTORIES = ("output", "input", "temp")
+
+
+def _resolve_upload_key(value):
+    value = (value or "").strip()
+    if not value:
+        return get_upload_key()
+    if value.startswith(ENDPOINT + "?"):
+        keys = parse_qs(value.partition("?")[2], keep_blank_values=True).get("uploadKey", [])
+        value = keys[0].strip() if len(keys) == 1 else ""
+    if (not value or value.startswith("af_stage_read_") or "://" in value
+            or any(c.isspace() or c in "?#&" for c in value)):
+        raise ValueError("请填写上传密钥或完整的 AtomForce 上传地址，不能使用视频播放链接。")
+    return value
 
 
 class AtomForceSaveVideoOutput(io.ComfyNode):
@@ -34,6 +48,15 @@ class AtomForceSaveVideoOutput(io.ComfyNode):
                     optional=True,
                     tooltip="选择 ComfyUI 的保存目录。temp 里的文件可能被清理。",
                 ),
+                io.String.Input(
+                    "upload_key",
+                    display_name="上传密钥 (upload_key)",
+                    default="",
+                    optional=True,
+                    dynamic_prompts=False,
+                    placeholder="上传密钥或完整 AtomForce 上传地址",
+                    tooltip="留空使用运行环境配置。手填值可能保存在工作流和历史记录中，请勿公开分享。",
+                ),
             ],
             outputs=[
                 io.String.Output("video_url"),
@@ -42,8 +65,8 @@ class AtomForceSaveVideoOutput(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, video, filename_prefix=DEFAULT_FILENAME_PREFIX, save_directory="output"):
-        upload_key = get_upload_key()
+    def execute(cls, video, filename_prefix=DEFAULT_FILENAME_PREFIX, save_directory="output", upload_key=""):
+        upload_key = _resolve_upload_key(upload_key)
         width, height = video.get_dimensions()
         if save_directory not in SAVE_DIRECTORIES:
             raise ValueError("保存目录只能选择 output、input 或 temp。")
