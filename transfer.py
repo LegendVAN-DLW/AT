@@ -16,6 +16,7 @@ from uuid import uuid4
 ENDPOINT = "https://api.atomforce.ggff.net/api/private-workflows/runninghub/video-staging-upload"
 KEY_ENV = "ATOMFORCE_VIDEO_UPLOAD_KEY"
 KEY_FILE = Path(__file__).with_name("atomforce-upload-key.local")
+DEFAULT_UPLOAD_TIMEOUT = 360
 CHUNK_SIZE = 512 * 1024
 RESPONSE_LIMIT = 1024 * 1024
 URL_FIELDS = ("url", "fileUrl", "file_url", "asset_url", "download_url", "downloadUrl", "video_url", "videoUrl")
@@ -130,7 +131,7 @@ def _video_url(payload, endpoint):
     return None
 
 
-def upload_video(path, endpoint):
+def upload_video(path, endpoint, *, timeout=DEFAULT_UPLOAD_TIMEOUT):
     # The earlier node schema passes an AtomForce key as a string.
     if isinstance(endpoint, str):
         endpoint = urlsplit(f"{ENDPOINT}?{urlencode({'uploadKey': endpoint})}")
@@ -146,7 +147,7 @@ def upload_video(path, endpoint):
     ).encode("ascii")
     end = f"\r\n--{boundary}--\r\n".encode("ascii")
 
-    connection = _PublicHTTPSConnection(endpoint.hostname, endpoint.port, timeout=360)
+    connection = _PublicHTTPSConnection(endpoint.hostname, endpoint.port, timeout=timeout)
     try:
         with path.open("rb") as source:
             length = len(start) + os.fstat(source.fileno()).st_size + len(end)
