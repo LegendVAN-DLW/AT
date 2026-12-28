@@ -15,9 +15,9 @@
 
 ## AT Save Video
 
-独立自定义节点 **AT Save Video**（节点 ID 为 `AtomForceSaveVideoOutput`）。接入 VIDEO 后，节点把 MP4 保存到所选的 ComfyUI 目录，显示本地预览，并将视频发送到内置的 AtomForce staging 接口。
+独立自定义节点 **AT Save Video**（节点 ID 为 `AtomForceSaveVideoOutput`）。接入 VIDEO 后，节点把 MP4 保存到所选的 ComfyUI 目录，显示本地预览，并将成品发送到配置的上传接口。
 
-- `video_url` 输出 AtomForce 接口返回的地址。
+- `video_url` 输出上传接口返回的视频地址。
 - `video` 输出刚保存并上传的 MP4，后续节点可直接读取这个文件。
 - **保存目录**（`save_directory`）可选 `output`、`input`、`temp`。默认选 `output`，旧工作流省略此项时也使用 `output`。
 - `filename_prefix` 决定所选目录下的子目录和文件名前缀，默认是 `video/AtomForce/AtomForce`。例如选 `input` 时，成品位于 `input/video/AtomForce/`。
@@ -28,9 +28,11 @@
 
 将仓库放在 ComfyUI 的 `custom_nodes/AT` 目录后重启 ComfyUI。更新时替换原来的 AT 插件代码，保留自己的本地密钥配置，避免安装两份同名节点。插件使用 ComfyUI V3 自定义节点 API，压缩功能使用 ComfyUI 视频环境中的 PyAV 和 libx264 编码器。
 
-在 AT Save Video 的「保存目录」下方找到「上传密钥 (upload_key)」。可以填上传密钥，也可以粘贴含 `?uploadKey=` 的完整 AtomForce 上传地址。节点只提取密钥，始终向内置上传接口发送视频。请勿填视频播放链接。
+在 AT Save Video 的「保存目录」下方找到「上传地址 (upload_url)」，粘贴完整的 HTTPS 上传地址。使用 AtomForce 时，保留地址里的 `?uploadKey=` 和它的值。节点会按填写的地址和查询参数上传。
 
-手填值优先。留空时，节点依次读取运行环境变量 `ATOMFORCE_VIDEO_UPLOAD_KEY` 和插件目录里的 `atomforce-upload-key.local` 文件。环境变量或文件中只填密钥本身。旧工作流可以继续使用原有配置。
+其他公网 HTTPS 接口需要接受 `POST multipart/form-data`，视频文件字段名为 `file`，并以 JSON 返回视频链接，例如 `{"video_url":"https://example.com/video.mp4"}` 或 `{"data":{"url":"https://example.com/video.mp4"}}`。
+
+上传地址留空时，节点依次读取运行环境变量 `ATOMFORCE_VIDEO_UPLOAD_KEY` 和插件目录里的 `atomforce-upload-key.local` 文件，使用默认 AtomForce 接口。旧工作流中的 `upload_key` 也可继续使用。
 
 手填内容可能以明文保存在工作流、运行记录或导出的 JSON 中。请只在私有工作流里填写，分享前清空并检查导出内容。在 RunningHub 上使用时，需确认平台允许访问 AtomForce。不要将个人密钥写入共享插件。
 
