@@ -5,10 +5,13 @@ from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 import folder_paths
-from comfy_api.latest import ComfyExtension, Types, io, ui
+from comfy_api.latest import ComfyExtension, InputImpl, Types, io, ui
 
+from .compress import ATVideoCompress
 from .transfer import get_upload_key, upload_video
-from .video_source import AtomForceInspectVideoSource
+
+DEFAULT_FILENAME_PREFIX = "video/AtomForce/AtomForce"
+SAVE_DIRECTORIES = ("output", "input", "temp")
 
 
 class AtomForceSaveVideoOutput(io.ComfyNode):
@@ -16,34 +19,44 @@ class AtomForceSaveVideoOutput(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(
             node_id="AtomForceSaveVideoOutput",
-            display_name="AtomForce Save Video",
-            category="AtomForce/video",
+            display_name="AT Save Video",
+            category="AT/Video",
             description="Saves an MP4, shows its preview, and returns its AtomForce URL.",
             is_output_node=True,
             inputs=[
                 io.Video.Input("video"),
-                io.String.Input("filename_prefix", default="video/AtomForce"),
+                io.String.Input("filename_prefix", default=DEFAULT_FILENAME_PREFIX),
+                io.Combo.Input(
+                    "save_directory",
+                    display_name="保存目录",
+                    options=list(SAVE_DIRECTORIES),
+                    default="output",
+                    optional=True,
+                    tooltip="选择 ComfyUI 的保存目录。temp 里的文件可能被清理。",
+                ),
             ],
             outputs=[
                 io.String.Output("video_url"),
-                io.Video.Output("video"),
+                io.Video.Output("video", tooltip="The saved MP4 in the selected ComfyUI directory."),
             ],
         )
 
     @classmethod
-    def execute(cls, video, filename_prefix="video/AtomForce"):
+    def execute(cls, video, filename_prefix=DEFAULT_FILENAME_PREFIX, save_directory="output"):
         upload_key = get_upload_key()
         width, height = video.get_dimensions()
-        output_root = Path(folder_paths.get_output_directory()).resolve()
+        if save_directory not in SAVE_DIRECTORIES:
+            raise ValueError("保存目录只能选择 output、input 或 temp。")
+        save_root = Path(folder_paths.get_directory_by_type(save_directory)).resolve()
         folder, prefix, counter, _, _ = folder_paths.get_save_image_path(
-            filename_prefix.strip() or "video/AtomForce",
-            str(output_root),
+            filename_prefix.strip() or DEFAULT_FILENAME_PREFIX,
+            str(save_root),
             width,
             height,
         )
         directory = Path(folder).resolve()
-        if not directory.is_relative_to(output_root):
-            raise ValueError("视频保存目录必须位于 ComfyUI 的 output 目录内。")
+        if not directory.is_relative_to(save_root):
+            raise ValueError(f"视频保存目录必须位于 ComfyUI 的 {save_directory} 目录内。")
 
         filename = f"{prefix}_{counter:05}_{uuid4().hex[:12]}.mp4"
         destination = directory / filename
@@ -57,21 +70,22 @@ class AtomForceSaveVideoOutput(io.ComfyNode):
         finally:
             temporary.unlink(missing_ok=True)
 
-        subfolder = directory.relative_to(output_root)
+        subfolder = directory.relative_to(save_root)
         preview_folder = "" if subfolder == Path(".") else subfolder.as_posix()
         try:
             video_url = upload_video(destination, upload_key)
         except RuntimeError as error:
-            relative_path = destination.relative_to(output_root).as_posix()
-            raise RuntimeError(f"{error} 视频已保存到 output/{relative_path}。") from None
+            relative_path = destination.relative_to(save_root).as_posix()
+            raise RuntimeError(f"{error} 视频已保存到 {save_directory}/{relative_path}。") from None
 
-        preview = ui.PreviewVideo([ui.SavedResult(filename, preview_folder, io.FolderType.output)])
-        return io.NodeOutput(video_url, video, ui=preview)
+        preview = ui.PreviewVideo([ui.SavedResult(filename, preview_folder, io.FolderType(save_directory))])
+        saved_video = InputImpl.VideoFromFile(str(destination))
+        return io.NodeOutput(video_url, saved_video, ui=preview)
 
 
 class AtomForceVideoExtension(ComfyExtension):
     async def get_node_list(self):
-        return [AtomForceSaveVideoOutput, AtomForceInspectVideoSource]
+        return [AtomForceSaveVideoOutput, ATVideoCompress]
 
 
 async def comfy_entrypoint():
