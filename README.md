@@ -28,9 +28,11 @@
 
 将仓库放在 ComfyUI 的 `custom_nodes/AT` 目录后重启 ComfyUI。更新时替换原来的 AT 插件代码，保留自己的本地密钥配置，避免安装两份同名节点。插件使用 ComfyUI V3 自定义节点 API，压缩功能使用 ComfyUI 视频环境中的 PyAV 和 libx264 编码器。
 
-启动 ComfyUI 前，给运行 ComfyUI 的进程设置 `ATOMFORCE_VIDEO_UPLOAD_KEY`。也可以在插件目录的 `atomforce-upload-key.local` 中单独存放密钥。运行环境变量优先。仓库和工作流只需要节点代码与接口基址。
+在 AT Save Video 的「保存目录」下方找到「上传密钥 (upload_key)」。可以填上传密钥，也可以粘贴含 `?uploadKey=` 的完整 AtomForce 上传地址。节点只提取密钥，始终向内置上传接口发送视频。请勿填视频播放链接。
 
-安装到 RunningHub 时，请确认平台支持在你的私有运行环境里单独配置上传密钥。仅安装代码无法回传。密钥只填 uploadKey 的值，不填完整网址。不要把个人密钥装进共享插件或写进工作流。配置后重启对应的 ComfyUI 服务，确认运行节点能访问 AtomForce。
+手填值优先。留空时，节点依次读取运行环境变量 `ATOMFORCE_VIDEO_UPLOAD_KEY` 和插件目录里的 `atomforce-upload-key.local` 文件。环境变量或文件中只填密钥本身。旧工作流可以继续使用原有配置。
+
+手填内容可能以明文保存在工作流、运行记录或导出的 JSON 中。请只在私有工作流里填写，分享前清空并检查导出内容。在 RunningHub 上使用时，需确认平台允许访问 AtomForce。不要将个人密钥写入共享插件。
 
 拖入节点，将上游 VIDEO 接到 `video` 插座，下游接收 VIDEO 时连接 `video`，需要地址时连接 `video_url`。
 
