@@ -1,6 +1,14 @@
 # AT Video Tools
 
-安装后在 ComfyUI 节点菜单的 **AT → Video** 下找到三个节点。
+安装后在 ComfyUI 节点菜单的 **AT** 分类下找到三个节点。平台如有自定义分类，也可以按下表的完整节点名搜索。
+
+| 节点 | 节点 ID | 用途 |
+| --- | --- | --- |
+| AT Save Video | `AtomForceSaveVideoOutput` | 保存 MP4，上传并返回链接和保存后的视频 |
+| AT Upload to Host | `ATUploadToHost` | 使用临时文件上传，返回链接和原始视频 |
+| AT Video Compress | `ATVideoCompress` | 按目标大小压缩视频 |
+
+常用接法为 `Create Video → AT Save Video`，把 `video_url` 接到文本预览节点即可查看回传链接。需要上传原始视频时，可以从同一个上游 `VIDEO` 接到备用的 AT Upload to Host。两路都启用会上传两次。
 
 需要控制文件大小时，把上游 `VIDEO` 接到 **AT Video Compress**，再把它的 `video` 输出接到 **AT Save Video**。不需要压缩时，仍可直接使用保存节点。
 
@@ -28,6 +36,8 @@
 
 将 Create Video、超分节点或加载视频节点的 `VIDEO` 直接接到此节点。它在 ComfyUI 配置的 `temp` 目录里生成上传用的 MP4，并在上传结束或失败后清理。节点输出接口返回的 `video_url`，同时把输入 `VIDEO` 传给下游。
 
+「超时 (秒)」控制连接和网络读写的等待时间，默认 360 秒。RunningHub 或接收接口可能有各自的时限。
+
 如需保留一份文件并选择保存目录，请使用 AT Save Video。如接收接口有大小限制，可在上传前接入 AT Video Compress。
 
 ## 安装与配置
@@ -37,6 +47,8 @@
 在 AT Save Video 或 AT Upload to Host 的「上传地址 (upload_url)」粘贴完整的 HTTPS 上传地址。使用 AtomForce 时，保留地址里的 `?uploadKey=` 和它的值。节点会按填写的地址和查询参数上传。
 
 其他公网 HTTPS 接口需要接受 `POST multipart/form-data`，视频文件字段名为 `file`，并以 JSON 返回视频链接，例如 `{"video_url":"https://example.com/video.mp4"}` 或 `{"data":{"url":"https://example.com/video.mp4"}}`。
+
+如果 Windows 上的代理把默认 AtomForce 上传域名解析为 `198.18.0.0/15` 范围内的虚拟地址，两个上传节点会尝试使用系统为 HTTPS 配置的本机 HTTP 代理。仅默认接口的 443 端口支持此方式，代理必须监听在 `127.0.0.1` 或 `::1`，并且该域名未配置为跳过代理。节点仍验证 AtomForce 的 HTTPS 证书。其他上传地址继续要求解析到公网 IP。切换视频保存目录不会改变网络连接方式。
 
 上传地址留空时，节点依次读取运行环境变量 `ATOMFORCE_VIDEO_UPLOAD_KEY` 和插件目录里的 `atomforce-upload-key.local` 文件，使用默认 AtomForce 接口。旧工作流中的 `upload_key` 也可继续使用。
 

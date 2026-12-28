@@ -11,6 +11,7 @@ from functools import partial
 from itertools import chain
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
+from urllib.request import getproxies, proxy_bypass
 from uuid import uuid4
 
 ENDPOINT = "https://api.atomforce.ggff.net/api/private-workflows/runninghub/video-staging-upload"
@@ -92,6 +93,35 @@ class _PublicHTTPSConnection(http.client.HTTPSConnection):
         raise last_error
 
 
+def _upload_connection(endpoint, timeout):
+    # Some Windows proxy clients return synthetic 198.18/15 addresses.
+    # Only the built-in staging endpoint may use the system's local CONNECT proxy.
+    default = urlsplit(ENDPOINT)
+    if (os.name == "nt" and endpoint.scheme == "https"
+            and endpoint.hostname == default.hostname and endpoint.port in (None, 443)
+            and endpoint.path == default.path):
+        try:
+            proxy = urlsplit(getproxies().get("https", ""))
+            use_local = (
+                proxy.scheme == "http" and proxy.hostname in ("127.0.0.1", "::1")
+                and proxy.port and proxy.username is None and proxy.password is None
+                and proxy.path in ("", "/") and not proxy.query and not proxy.fragment
+                and not proxy_bypass(default.hostname)
+            )
+        except (ValueError, OSError):
+            use_local = False
+        if use_local:
+            answers = socket.getaddrinfo(default.hostname, 443, type=socket.SOCK_STREAM)
+            synthetic = ipaddress.ip_network("198.18.0.0/15")
+            if answers and all(ipaddress.ip_address(a[4][0]) in synthetic for a in answers):
+                conn = http.client.HTTPSConnection(
+                    proxy.hostname, proxy.port, timeout=timeout, context=ssl.create_default_context()
+                )
+                conn.set_tunnel(default.hostname, 443)
+                return conn
+    return _PublicHTTPSConnection(endpoint.hostname, endpoint.port, timeout=timeout)
+
+
 def _video_url(payload, endpoint):
     if not isinstance(payload, dict):
         return None
@@ -147,8 +177,9 @@ def upload_video(path, endpoint, *, timeout=DEFAULT_UPLOAD_TIMEOUT):
     ).encode("ascii")
     end = f"\r\n--{boundary}--\r\n".encode("ascii")
 
-    connection = _PublicHTTPSConnection(endpoint.hostname, endpoint.port, timeout=timeout)
+    connection = None
     try:
+        connection = _upload_connection(endpoint, timeout)
         with path.open("rb") as source:
             length = len(start) + os.fstat(source.fileno()).st_size + len(end)
             body = chain((start,), iter(partial(source.read, CHUNK_SIZE), b""), (end,))
@@ -157,6 +188,7 @@ def upload_video(path, endpoint, *, timeout=DEFAULT_UPLOAD_TIMEOUT):
                 target,
                 body=body,
                 headers={
+                    "Host": endpoint.netloc,
                     "Content-Type": f"multipart/form-data; boundary={boundary}",
                     "Content-Length": str(length),
                     "Accept": "application/json",
@@ -171,7 +203,8 @@ def upload_video(path, endpoint, *, timeout=DEFAULT_UPLOAD_TIMEOUT):
     except (OSError, http.client.HTTPException):
         raise RuntimeError("连接上传接口或发送视频失败。") from None
     finally:
-        connection.close()
+        if connection is not None:
+            connection.close()
 
     if len(raw) > RESPONSE_LIMIT:
         raise RuntimeError("上传响应超过允许的大小。")

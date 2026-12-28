@@ -21,7 +21,7 @@ class AtomForceSaveVideoOutput(io.ComfyNode):
         return io.Schema(
             node_id="AtomForceSaveVideoOutput",
             display_name="AT Save Video",
-            category="AT/Video",
+            category="AT",
             description="Saves an MP4, shows its preview, and returns its upload URL.",
             is_output_node=True,
             accept_all_inputs=True,  # Accept upload_key from older API workflows.

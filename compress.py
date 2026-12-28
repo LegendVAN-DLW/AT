@@ -72,7 +72,7 @@ class ATVideoCompress(io.ComfyNode):
         return io.Schema(
             node_id="ATVideoCompress",
             display_name="AT Video Compress",
-            category="AT/Video",
+            category="AT",
             description="按大小上限压缩为 H.264 MP4，保留音轨。只在本地处理，不上传。",
             inputs=[
                 io.Video.Input("video"),
