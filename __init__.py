@@ -8,6 +8,7 @@ import folder_paths
 from comfy_api.latest import ComfyExtension, InputImpl, Types, io, ui
 
 from .compress import ATVideoCompress
+from .host import ATUploadToHost
 from .transfer import resolve_upload_url, upload_video
 
 DEFAULT_FILENAME_PREFIX = "video/AtomForce/AtomForce"
@@ -98,7 +99,7 @@ class AtomForceSaveVideoOutput(io.ComfyNode):
 
 class AtomForceVideoExtension(ComfyExtension):
     async def get_node_list(self):
-        return [AtomForceSaveVideoOutput, ATVideoCompress]
+        return [AtomForceSaveVideoOutput, ATVideoCompress, ATUploadToHost]
 
 
 async def comfy_entrypoint():
