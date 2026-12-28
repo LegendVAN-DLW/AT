@@ -1,6 +1,6 @@
 # AT Video Tools
 
-安装后在 ComfyUI 节点菜单的 **AT → Video** 下找到两个节点。
+安装后在 ComfyUI 节点菜单的 **AT → Video** 下找到三个节点。
 
 需要控制文件大小时，把上游 `VIDEO` 接到 **AT Video Compress**，再把它的 `video` 输出接到 **AT Save Video**。不需要压缩时，仍可直接使用保存节点。
 
@@ -24,11 +24,17 @@
 
 节点在所选目录内先写临时文件，完成后改名为成品，再读取并上传成品。`temp` 由 ComfyUI 指定，可能与系统临时目录不同。ComfyUI 或平台可能清理这里的文件，长期保留请另存副本。平台需允许对所选目录读写。选择目录不会修改水印设置。
 
+## AT Upload to Host
+
+将 Create Video、超分节点或加载视频节点的 `VIDEO` 直接接到此节点。它在 ComfyUI 配置的 `temp` 目录里生成上传用的 MP4，并在上传结束或失败后清理。节点输出接口返回的 `video_url`，同时把输入 `VIDEO` 传给下游。
+
+如需保留一份文件并选择保存目录，请使用 AT Save Video。如接收接口有大小限制，可在上传前接入 AT Video Compress。
+
 ## 安装与配置
 
 将仓库放在 ComfyUI 的 `custom_nodes/AT` 目录后重启 ComfyUI。更新时替换原来的 AT 插件代码，保留自己的本地密钥配置，避免安装两份同名节点。插件使用 ComfyUI V3 自定义节点 API，压缩功能使用 ComfyUI 视频环境中的 PyAV 和 libx264 编码器。
 
-在 AT Save Video 的「保存目录」下方找到「上传地址 (upload_url)」，粘贴完整的 HTTPS 上传地址。使用 AtomForce 时，保留地址里的 `?uploadKey=` 和它的值。节点会按填写的地址和查询参数上传。
+在 AT Save Video 或 AT Upload to Host 的「上传地址 (upload_url)」粘贴完整的 HTTPS 上传地址。使用 AtomForce 时，保留地址里的 `?uploadKey=` 和它的值。节点会按填写的地址和查询参数上传。
 
 其他公网 HTTPS 接口需要接受 `POST multipart/form-data`，视频文件字段名为 `file`，并以 JSON 返回视频链接，例如 `{"video_url":"https://example.com/video.mp4"}` 或 `{"data":{"url":"https://example.com/video.mp4"}}`。
 
