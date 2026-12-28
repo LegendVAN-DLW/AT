@@ -1,13 +1,16 @@
-"""Send one saved MP4 to the configured AtomForce staging endpoint."""
+"""Send one saved MP4 to a public HTTPS upload endpoint."""
 
 import http.client
+import ipaddress
 import json
 import os
 import re
+import socket
+import ssl
 from functools import partial
 from itertools import chain
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 from uuid import uuid4
 
 ENDPOINT = "https://api.atomforce.ggff.net/api/private-workflows/runninghub/video-staging-upload"
@@ -29,14 +32,74 @@ def get_upload_key():
             raise RuntimeError("无法读取 AtomForce 上传凭证。") from None
 
     if not key:
-        raise RuntimeError("请在运行环境配置 AtomForce 上传凭证 ATOMFORCE_VIDEO_UPLOAD_KEY。")
+        raise RuntimeError("请填写上传地址，或在运行环境配置 ATOMFORCE_VIDEO_UPLOAD_KEY。")
     return key
 
 
-def _video_url(payload, upload_key):
+def resolve_upload_url(value):
+    if not isinstance(value, str):
+        raise ValueError("上传地址必须为文本。")
+    value = value.strip()
+    if not value:
+        value = f"{ENDPOINT}?{urlencode({'uploadKey': get_upload_key()})}"
+    elif re.fullmatch(r"[A-Za-z0-9_-]+", value) and not value.startswith("af_stage_read_"):
+        value = f"{ENDPOINT}?{urlencode({'uploadKey': value})}"
+    try:
+        endpoint = urlsplit(value)
+        port = endpoint.port
+    except ValueError:
+        raise ValueError("请填写有效的 HTTPS 上传地址。") from None
+    if (
+        endpoint.scheme != "https"
+        or not endpoint.hostname
+        or "@" in endpoint.netloc
+        or "#" in value
+        or "\\" in value
+        or port == 0
+        or any(c.isspace() or ord(c) < 33 or ord(c) > 126 for c in value)
+    ):
+        raise ValueError("请填写有效的 HTTPS 上传地址。")
+    return endpoint
+
+
+def _public_address(host):
+    ip = ipaddress.ip_address(host)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not (ip.is_multicast or ip.is_reserved or getattr(ip, "is_site_local", False))
+
+
+class _PublicHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        addresses = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        addresses = [info for info in addresses if _public_address(info[4][0])]
+        if not addresses:
+            raise RuntimeError("上传地址必须解析到公网 IP。")
+        context = ssl.create_default_context()
+        last_error = None
+        for family, kind, protocol, _, address in addresses:
+            raw = socket.socket(family, kind, protocol)
+            try:
+                raw.settimeout(self.timeout)
+                raw.connect(address)
+                # Use the checked address for TCP and validate TLS against the original host.
+                self.sock = context.wrap_socket(raw, server_hostname=self.host)
+                return
+            except OSError as err:
+                raw.close()
+                last_error = err
+        raise last_error
+
+
+def _video_url(payload, endpoint):
     if not isinstance(payload, dict):
         return None
 
+    credential_words = ("token", "key", "signature", "credential", "secret", "auth", "password")
+    credentials = [
+        value for name, value in parse_qsl(endpoint.query)
+        if value and any(word in name.casefold() for word in credential_words)
+    ]
     data = payload.get("data")
     for fields in (data, payload):
         if not isinstance(fields, dict):
@@ -58,17 +121,23 @@ def _video_url(payload, upload_key):
                 and address.hostname
                 and not address.username
                 and not address.password
-                and upload_key not in value
-                and all(name.casefold() != "uploadkey" and upload_key not in argument for name, argument in query)
+                and address != endpoint
+                and all(name.casefold() != "uploadkey" for name, _ in query)
+                and all(secret not in unquote(value) for secret in credentials if len(secret) >= 8)
+                and all(arg not in credentials for _, arg in query)
             ):
                 return value
     return None
 
 
-def upload_video(path, upload_key):
-    endpoint = urlsplit(ENDPOINT)
-    target = f"{endpoint.path}?{urlencode({'uploadKey': upload_key})}"
-    boundary = f"atomforce-{uuid4().hex}"
+def upload_video(path, endpoint):
+    # The earlier node schema passes an AtomForce key as a string.
+    if isinstance(endpoint, str):
+        endpoint = urlsplit(f"{ENDPOINT}?{urlencode({'uploadKey': endpoint})}")
+    target = endpoint.path or "/"
+    if endpoint.query:
+        target += f"?{endpoint.query}"
+    boundary = f"at-video-{uuid4().hex}"
     filename = re.sub(r"[^a-zA-Z0-9._-]", "_", path.name)
     start = (
         f"--{boundary}\r\n"
@@ -77,7 +146,7 @@ def upload_video(path, upload_key):
     ).encode("ascii")
     end = f"\r\n--{boundary}--\r\n".encode("ascii")
 
-    connection = http.client.HTTPSConnection(endpoint.hostname, endpoint.port, timeout=360)
+    connection = _PublicHTTPSConnection(endpoint.hostname, endpoint.port, timeout=360)
     try:
         with path.open("rb") as source:
             length = len(start) + os.fstat(source.fileno()).st_size + len(end)
@@ -94,22 +163,22 @@ def upload_video(path, upload_key):
             )
             with connection.getresponse() as response:
                 if not 200 <= response.status < 300:
-                    raise RuntimeError(f"AtomForce 上传失败（HTTP {response.status}）。")
+                    raise RuntimeError(f"视频上传失败（HTTP {response.status}）。")
                 raw = response.read(RESPONSE_LIMIT + 1)
     except TimeoutError:
-        raise RuntimeError("连接 AtomForce 或上传视频超时。") from None
+        raise RuntimeError("连接上传接口或发送视频超时。") from None
     except (OSError, http.client.HTTPException):
-        raise RuntimeError("连接 AtomForce 或发送视频失败。") from None
+        raise RuntimeError("连接上传接口或发送视频失败。") from None
     finally:
         connection.close()
 
     if len(raw) > RESPONSE_LIMIT:
-        raise RuntimeError("AtomForce 上传响应超过允许的大小。")
+        raise RuntimeError("上传响应超过允许的大小。")
     try:
         payload = json.loads(raw)
     except (ValueError, UnicodeError):
-        raise RuntimeError("AtomForce 上传响应无法解析为 JSON。") from None
-    url = _video_url(payload, upload_key)
+        raise RuntimeError("上传响应无法解析为 JSON。") from None
+    url = _video_url(payload, endpoint)
     if url is None:
-        raise RuntimeError("AtomForce 响应中没有有效的视频 URL。")
+        raise RuntimeError("上传响应中没有有效的视频 URL。")
     return url
