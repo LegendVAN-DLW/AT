@@ -1,25 +1,37 @@
-# ComfyUI AtomForce Video Output
+# AT Video Tools
 
-独立自定义节点 **AtomForce Save Video**（节点 ID 为 `AtomForceSaveVideoOutput`）。接入 VIDEO 后，节点把 MP4 保存到 ComfyUI 的 `output` 目录，显示本地预览，并将视频发送到内置的 AtomForce staging 接口。
+安装后在 ComfyUI 节点菜单的 **AT → Video** 下找到两个节点。
+
+需要控制文件大小时，把上游 `VIDEO` 接到 **AT Video Compress**，再把它的 `video` 输出接到 **AT Save Video**。不需要压缩时，仍可直接使用保存节点。
+
+## AT Video Compress
+
+节点 ID 为 `ATVideoCompress`。只做本地处理，无需上传密钥。
+
+- `target_mb` 设置文件大小上限，默认 48 MB，1 MB 按 1,000,000 字节计算。
+- `video` 输出 H.264 MP4 对应的 VIDEO，`size_mb` 输出实际文件大小，可连接文本预览。
+- 先用 ComfyUI 将输入写成 MP4。如果已经符合上限，跳过额外压缩。否则保留音轨、分辨率和帧时间，降低视频码率并检查成品大小。目标越小，画质损失通常越明显。上限太低时会提示提高目标大小或缩短视频。
+- 成品放在 ComfyUI 的 `temp/video/ATCompress/` 供后续节点读取，中间文件在完成后清理。要保留成品，请连接保存节点。后续节点重新封装或转码可能改变文件大小，请留出余量。
+
+## AT Save Video
+
+独立自定义节点 **AT Save Video**（节点 ID 为 `AtomForceSaveVideoOutput`）。接入 VIDEO 后，节点把 MP4 保存到所选的 ComfyUI 目录，显示本地预览，并将视频发送到内置的 AtomForce staging 接口。
 
 - `video_url` 输出 AtomForce 接口返回的地址。
-- `video` 输出输入的视频，供后续节点继续使用。
-- `filename_prefix` 决定 ComfyUI 输出目录下的子目录和文件名前缀，默认是 `video/AtomForce`。
+- `video` 输出刚保存并上传的 MP4，后续节点可直接读取这个文件。
+- **保存目录**（`save_directory`）可选 `output`、`input`、`temp`。默认选 `output`，旧工作流省略此项时也使用 `output`。
+- `filename_prefix` 决定所选目录下的子目录和文件名前缀，默认是 `video/AtomForce/AtomForce`。例如选 `input` 时，成品位于 `input/video/AtomForce/`。
+
+节点在所选目录内先写临时文件，完成后改名为成品，再读取并上传成品。`temp` 由 ComfyUI 指定，可能与系统临时目录不同。ComfyUI 或平台可能清理这里的文件，长期保留请另存副本。平台需允许对所选目录读写。选择目录不会修改水印设置。
 
 ## 安装与配置
 
-将仓库放入 ComfyUI 的 `custom_nodes` 目录。此节点使用 ComfyUI V3 自定义节点 API，无额外 Python 依赖。
+将仓库放在 ComfyUI 的 `custom_nodes/AT` 目录后重启 ComfyUI。更新时替换原来的 AT 插件代码，保留自己的本地密钥配置，避免安装两份同名节点。插件使用 ComfyUI V3 自定义节点 API，压缩功能使用 ComfyUI 视频环境中的 PyAV 和 libx264 编码器。
 
 启动 ComfyUI 前，给运行 ComfyUI 的进程设置 `ATOMFORCE_VIDEO_UPLOAD_KEY`。也可以在插件目录的 `atomforce-upload-key.local` 中单独存放密钥。运行环境变量优先。仓库和工作流只需要节点代码与接口基址。
 
-在 RunningHub 部署时，需要在该运行环境中配置密钥，并验证工作节点能访问 AtomForce。拖入节点，将上游 VIDEO 接到 `video` 插座，再将 `video_url` 接到需要地址的节点。
+安装到 RunningHub 时，请确认平台支持在你的私有运行环境里单独配置上传密钥。仅安装代码无法回传。密钥只填 uploadKey 的值，不填完整网址。不要把个人密钥装进共享插件或写进工作流。配置后重启对应的 ComfyUI 服务，确认运行节点能访问 AtomForce。
 
-如果上传失败，节点会显示具体错误和已保存视频的相对路径。保存完成的视频也可在 `output` 目录中找到。
+拖入节点，将上游 VIDEO 接到 `video` 插座，下游接收 VIDEO 时连接 `video`，需要地址时连接 `video_url`。
 
-## 检查上传前的视频来源
-
-将 **检查视频来源 (AtomForce)** 插在原来的 VIDEO 连线上。把它的 `video` 输出接回原上传节点，将 `source_info` 接到文本预览。用 `label` 标记「普通视频」或「星光超分」，方便在运行日志里对照。
-
-本地路径会报告原值、解析后的路径和目录分类。内存视频或远程 URL 会显示来源类型，URL 只显示主机名。节点传回同一个 VIDEO 对象，供原上传节点沿用。
-
-这是上传前的记录。如果上传插件随后复制、下载或重新封装了视频，插件内部最终打开的 `file_path` 需要由该插件自己的执行日志提供。
+未配置密钥时，节点会在保存前报错。如果视频已保存但回传失败，错误信息会包含所选目录和成品相对路径。
