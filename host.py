@@ -24,21 +24,19 @@ class ATUploadToHost(io.ComfyNode):
                 io.Video.Input("video"),
                 io.String.Input(
                     "upload_url",
-                    display_name="上传地址 (upload_url)",
                     default="",
                     optional=True,
                     dynamic_prompts=False,
-                    placeholder="https://… 上传接口",
-                    tooltip="留空使用 AtomForce 配置。含凭证的地址只填在私有工作流。",
+                    placeholder="Paste the HTTPS upload URL",
+                    tooltip="Enter the full HTTPS upload URL or leave blank to use the AtomForce configuration. Keep URLs with credentials private.",
                 ),
                 io.Int.Input(
                     "timeout",
-                    display_name="超时 (秒)",
                     default=DEFAULT_UPLOAD_TIMEOUT,
                     min=1,
                     max=MAX_UPLOAD_TIMEOUT,
                     optional=True,
-                    tooltip="连接及网络读写等待时间。RunningHub 或接收接口可能有独立的运行时限。",
+                    tooltip="Connection and network I/O timeout in seconds. The platform and upload server may enforce separate limits.",
                 ),
             ],
             outputs=[
@@ -50,7 +48,7 @@ class ATUploadToHost(io.ComfyNode):
     @classmethod
     def execute(cls, video, upload_url="", timeout=DEFAULT_UPLOAD_TIMEOUT):
         if not 1 <= timeout <= MAX_UPLOAD_TIMEOUT:
-            raise ValueError(f"上传超时必须在 1 到 {MAX_UPLOAD_TIMEOUT} 秒之间。")
+            raise ValueError(f"Set timeout to a value between 1 and {MAX_UPLOAD_TIMEOUT} seconds.")
         endpoint = resolve_upload_url(upload_url)
         temp_root = Path(folder_paths.get_temp_directory()).resolve()
         temp_root.mkdir(parents=True, exist_ok=True)
@@ -58,6 +56,6 @@ class ATUploadToHost(io.ComfyNode):
             path = Path(work_dir) / "video.mp4"
             video.save_to(str(path), format=Types.VideoContainer.MP4, codec=Types.VideoCodec.H264)
             if not path.stat().st_size:
-                raise RuntimeError("待上传的视频为空。")
+                raise RuntimeError("The video to upload is empty.")
             video_url = upload_video(path, endpoint, timeout=timeout)
         return io.NodeOutput(video_url, video)

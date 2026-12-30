@@ -36,7 +36,7 @@
 
 将 Create Video、超分节点或加载视频节点的 `VIDEO` 直接接到此节点。它在 ComfyUI 配置的 `temp` 目录里生成上传用的 MP4，并在上传结束或失败后清理。节点输出接口返回的 `video_url`，同时把输入 `VIDEO` 传给下游。
 
-「超时 (秒)」控制连接和网络读写的等待时间，默认 360 秒。RunningHub 或接收接口可能有各自的时限。
+`timeout` 控制连接和网络读写的等待时间，默认 360 秒。RunningHub 或接收接口可能有各自的时限。
 
 如需保留一份文件并选择保存目录，请使用 AT Save Video。如接收接口有大小限制，可在上传前接入 AT Video Compress。
 
@@ -44,7 +44,9 @@
 
 将仓库放在 ComfyUI 的 `custom_nodes/AT` 目录后重启 ComfyUI。更新时替换原来的 AT 插件代码，保留自己的本地密钥配置，避免安装两份同名节点。插件使用 ComfyUI V3 自定义节点 API，压缩功能使用 ComfyUI 视频环境中的 PyAV 和 libx264 编码器。
 
-在 AT Save Video 或 AT Upload to Host 的「上传地址 (upload_url)」粘贴完整的 HTTPS 上传地址。使用 AtomForce 时，保留地址里的 `?uploadKey=` 和它的值。节点会按填写的地址和查询参数上传。
+在 AT Save Video 或 AT Upload to Host 的 `upload_url` 中粘贴完整的 HTTPS 上传地址。使用 AtomForce 时，保留地址里的 `?uploadKey=` 和它的值。节点会按填写的地址和查询参数上传。
+
+控件沿用英文参数名。已有工作流可以继续使用原节点 ID。排查重名时请核对上表的节点 ID 和输出端口，画布上的自定义标题可能与注册名不同。两个上传节点都输出 `video_url` 和 `video`。
 
 其他公网 HTTPS 接口需要接受 `POST multipart/form-data`，视频文件字段名为 `file`，并以 JSON 返回视频链接，例如 `{"video_url":"https://example.com/video.mp4"}` 或 `{"data":{"url":"https://example.com/video.mp4"}}`。
 

@@ -31,16 +31,16 @@ def get_upload_key():
         except FileNotFoundError:
             pass
         except (OSError, UnicodeError):
-            raise RuntimeError("无法读取 AtomForce 上传凭证。") from None
+            raise RuntimeError("Could not read the AtomForce upload key.") from None
 
     if not key:
-        raise RuntimeError("请填写上传地址，或在运行环境配置 ATOMFORCE_VIDEO_UPLOAD_KEY。")
+        raise RuntimeError("Enter upload_url or configure ATOMFORCE_VIDEO_UPLOAD_KEY in the runtime environment.")
     return key
 
 
 def resolve_upload_url(value):
     if not isinstance(value, str):
-        raise ValueError("上传地址必须为文本。")
+        raise ValueError("The upload URL must be a string.")
     value = value.strip()
     if not value:
         value = f"{ENDPOINT}?{urlencode({'uploadKey': get_upload_key()})}"
@@ -50,7 +50,7 @@ def resolve_upload_url(value):
         endpoint = urlsplit(value)
         port = endpoint.port
     except ValueError:
-        raise ValueError("请填写有效的 HTTPS 上传地址。") from None
+        raise ValueError("Enter a valid HTTPS upload URL.") from None
     if (
         endpoint.scheme != "https"
         or not endpoint.hostname
@@ -60,7 +60,7 @@ def resolve_upload_url(value):
         or port == 0
         or any(c.isspace() or ord(c) < 33 or ord(c) > 126 for c in value)
     ):
-        raise ValueError("请填写有效的 HTTPS 上传地址。")
+        raise ValueError("Enter a valid HTTPS upload URL.")
     return endpoint
 
 
@@ -76,7 +76,7 @@ class _PublicHTTPSConnection(http.client.HTTPSConnection):
         addresses = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
         addresses = [info for info in addresses if _public_address(info[4][0])]
         if not addresses:
-            raise RuntimeError("上传地址必须解析到公网 IP。")
+            raise RuntimeError("The upload host must resolve to a public IP address.")
         context = ssl.create_default_context()
         last_error = None
         for family, kind, protocol, _, address in addresses:
@@ -196,23 +196,23 @@ def upload_video(path, endpoint, *, timeout=DEFAULT_UPLOAD_TIMEOUT):
             )
             with connection.getresponse() as response:
                 if not 200 <= response.status < 300:
-                    raise RuntimeError(f"视频上传失败（HTTP {response.status}）。")
+                    raise RuntimeError(f"Video upload failed (HTTP {response.status}).")
                 raw = response.read(RESPONSE_LIMIT + 1)
     except TimeoutError:
-        raise RuntimeError("连接上传接口或发送视频超时。") from None
+        raise RuntimeError("The connection or video upload timed out.") from None
     except (OSError, http.client.HTTPException):
-        raise RuntimeError("连接上传接口或发送视频失败。") from None
+        raise RuntimeError("Could not connect to the upload server or send the video.") from None
     finally:
         if connection is not None:
             connection.close()
 
     if len(raw) > RESPONSE_LIMIT:
-        raise RuntimeError("上传响应超过允许的大小。")
+        raise RuntimeError("The upload response exceeds the size limit.")
     try:
         payload = json.loads(raw)
     except (ValueError, UnicodeError):
-        raise RuntimeError("上传响应无法解析为 JSON。") from None
+        raise RuntimeError("The upload server did not return valid JSON.") from None
     url = _video_url(payload, endpoint)
     if url is None:
-        raise RuntimeError("上传响应中没有有效的视频 URL。")
+        raise RuntimeError("The upload response contains no valid video URL.")
     return url

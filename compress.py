@@ -37,7 +37,7 @@ def _encode(source, target, bitrate):
                 dst.mux(stream.encode(frame))
                 frames += 1
         if not frames:
-            raise RuntimeError("AT Video Compress 没有读到可编码的视频帧。")
+            raise RuntimeError("AT Video Compress found no video frames to encode.")
         dst.mux(stream.encode(None))
 
 
@@ -49,7 +49,7 @@ def _fit(source, target, limit):
         duration = float(video.duration * video.time_base) if video.duration else (src.duration or 0) / av.time_base
         audio_bytes = sum(p.size for p in src.demux(*src.streams.audio)) if src.streams.audio else 0
     if not math.isfinite(duration) or duration <= 0:
-        raise RuntimeError("无法确定视频时长，请检查视频文件。")
+        raise RuntimeError("Could not determine the video duration. Check the input file.")
     # Leave headroom for the MP4 container. Always retry from the original.
     budget = int(limit * 0.97) - audio_bytes
     bitrate = int(budget * 8 / duration)
@@ -61,9 +61,9 @@ def _fit(source, target, limit):
         if 0 < actual <= limit:
             return
         if actual == 0:
-            raise RuntimeError("AT Video Compress 编码结果为空。")
+            raise RuntimeError("AT Video Compress produced an empty file.")
         bitrate = int(bitrate * 0.94 * budget / (actual - audio_bytes))
-    raise RuntimeError("保持原分辨率和音轨时无法达到目标大小。请提高目标 MB 或缩短视频。")
+    raise RuntimeError("Cannot keep the original resolution and audio within the size limit. Increase target_mb or shorten the video.")
 
 
 class ATVideoCompress(io.ComfyNode):
@@ -73,29 +73,29 @@ class ATVideoCompress(io.ComfyNode):
             node_id="ATVideoCompress",
             display_name="AT Video Compress",
             category="AT",
-            description="按大小上限压缩为 H.264 MP4，保留音轨。只在本地处理，不上传。",
+            description="Compress a video to an H.264 MP4 within the size limit. Keeps audio tracks and works locally without uploading.",
             inputs=[
                 io.Video.Input("video"),
                 io.Int.Input(
-                    "target_mb", display_name="目标大小 (MB)", default=48, min=1, max=8192,
-                    tooltip="1 MB = 1,000,000 字节。MP4 未超过上限时跳过额外压缩。",
+                    "target_mb", default=48, min=1, max=8192,
+                    tooltip="1 MB = 1,000,000 bytes. Skips extra compression if the MP4 is already within the limit.",
                 ),
             ],
             outputs=[
                 io.Video.Output("video"),
-                io.Float.Output("size_mb", tooltip="成品 MP4 的实际大小，单位 MB。"),
+                io.Float.Output("size_mb", tooltip="Actual MP4 file size in MB."),
             ],
         )
 
     @classmethod
     def execute(cls, video, target_mb=48):
         if not 1 <= target_mb <= 8192:
-            raise ValueError("目标大小必须在 1 到 8192 MB 之间。")
+            raise ValueError("Set target_mb to a value between 1 and 8192 MB.")
         limit = int(target_mb * MB)
         root = Path(folder_paths.get_temp_directory()).resolve()
         folder = (root / "video" / "ATCompress").resolve()
         if not folder.is_relative_to(root):
-            raise ValueError("压缩文件必须位于 ComfyUI 的 temp 目录内。")
+            raise ValueError("Compressed files must stay inside the ComfyUI temp directory.")
         folder.mkdir(parents=True, exist_ok=True)
         # The returned VIDEO needs a stable file after intermediate files are removed.
         destination = folder / f"AT_{uuid4().hex}.mp4"
@@ -104,7 +104,7 @@ class ATVideoCompress(io.ComfyNode):
             video.save_to(str(source), format=Types.VideoContainer.MP4, codec=Types.VideoCodec.H264)
             size = source.stat().st_size
             if not size:
-                raise RuntimeError("输入视频为空。")
+                raise RuntimeError("The input video is empty.")
             result = source
             if size > limit:
                 result = Path(work) / "compressed.mp4"
