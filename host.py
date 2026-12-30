@@ -1,11 +1,10 @@
-"""Upload a ComfyUI VIDEO using its configured temporary directory."""
+"""Upload a ComfyUI VIDEO and pass the same VIDEO to downstream nodes."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import uuid4
 
 import folder_paths
-from comfy_api.latest import InputImpl, Types, io
+from comfy_api.latest import Types, io
 
 from .transfer import DEFAULT_UPLOAD_TIMEOUT, resolve_upload_url, upload_video
 
@@ -26,7 +25,7 @@ class ATUploadToHost(io.ComfyNode):
                 io.String.Input(
                     "upload_url",
                     default="",
-                    optional=True,
+                    optional=False,
                     dynamic_prompts=False,
                     placeholder="Paste the HTTPS upload URL",
                     tooltip="Enter the full HTTPS upload URL or leave blank to use the AtomForce configuration. Keep URLs with credentials private.",
@@ -36,15 +35,8 @@ class ATUploadToHost(io.ComfyNode):
                     default=DEFAULT_UPLOAD_TIMEOUT,
                     min=1,
                     max=MAX_UPLOAD_TIMEOUT,
-                    optional=True,
+                    optional=False,
                     tooltip="Connection and network I/O timeout in seconds. The platform and upload server may enforce separate limits.",
-                ),
-                io.Combo.Input(
-                    "video_output",
-                    options=["original", "input"],
-                    default="original",
-                    optional=True,
-                    tooltip="Original passes the incoming VIDEO through unchanged. Input keeps a copy of the uploaded MP4 in ComfyUI input for downstream nodes that require it. Remove retained copies when no longer needed.",
                 ),
             ],
             outputs=[
@@ -54,30 +46,17 @@ class ATUploadToHost(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, video, upload_url="", timeout=DEFAULT_UPLOAD_TIMEOUT, video_output="original"):
+    def execute(cls, video, upload_url="", timeout=DEFAULT_UPLOAD_TIMEOUT):
         if not 1 <= timeout <= MAX_UPLOAD_TIMEOUT:
             raise ValueError(f"Set timeout to a value between 1 and {MAX_UPLOAD_TIMEOUT} seconds.")
-        if video_output not in ("original", "input"):
-            raise ValueError("Choose original or input for video_output.")
         endpoint = resolve_upload_url(upload_url)
-        keep = video_output == "input"
-        # Only choose a destination. Never inspect or constrain the source path.
-        root = Path(folder_paths.get_input_directory() if keep else folder_paths.get_temp_directory()).resolve()
+        # Only choose a temporary destination. Never inspect or constrain the source path.
+        root = Path(folder_paths.get_temp_directory()).resolve()
         root.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=root, prefix="at-upload-") as work_dir:
-            path = Path(work_dir) / (f"AT_{uuid4().hex}.mp4" if keep else "video.mp4")
+            path = Path(work_dir) / "video.mp4"
             video.save_to(str(path), format=Types.VideoContainer.MP4, codec=Types.VideoCodec.H264)
             if not path.stat().st_size:
                 raise RuntimeError("The video to upload is empty.")
-            if keep:
-                destination = root / path.name
-                path.replace(destination)
-                try:
-                    video = InputImpl.VideoFromFile(str(destination))
-                    video_url = upload_video(destination, endpoint, timeout=timeout)
-                except Exception:
-                    destination.unlink(missing_ok=True)
-                    raise
-            else:
-                video_url = upload_video(path, endpoint, timeout=timeout)
+            video_url = upload_video(path, endpoint, timeout=timeout)
         return io.NodeOutput(video_url, video)
